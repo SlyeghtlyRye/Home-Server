@@ -270,6 +270,14 @@ server {
     location /api/save-holiday-country {
             proxy_pass http://172.17.0.1:9001/api/save-holiday-country?key=${TRIGGER_SECRET};
     }
+    location = /data/calendar-retention {
+            proxy_pass http://172.17.0.1:9001/data/calendar-retention?key=${TRIGGER_SECRET};
+    }
+    # Saving also purges old meals/tasks right away, which can take a while.
+    location = /api/save-calendar-retention {
+            proxy_pass http://172.17.0.1:9001/api/save-calendar-retention?key=${TRIGGER_SECRET};
+            proxy_read_timeout 300s;
+    }
     location /data/holidays {
             proxy_pass http://172.17.0.1:9001/data/holidays?key=${TRIGGER_SECRET}&start=$arg_start&end=$arg_end;
     }
