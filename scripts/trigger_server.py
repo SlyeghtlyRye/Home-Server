@@ -20,6 +20,7 @@ import recipe_suggest
 import recipe_cleanup
 import mealdb_client
 import chore_buckets
+import calendar_retention
 
 sys.path.insert(0, "/root/audiobooks")
 import audiobook_lib as alib
@@ -416,6 +417,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self._send_json(200, {"countries": hc.get_supported_countries()})
             return
 
+        if parsed.path == "/data/calendar-retention":
+            self._send_json(200, {"months": calendar_retention.get_retention_months()})
+            return
+
         if parsed.path == "/data/holiday-settings":
             self._send_json(200, {"country": hc.get_configured_country()})
             return
@@ -801,6 +806,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return
             hc.save_configured_country(country)
             self._send_json(200, {"status": "ok"})
+            return
+
+        if parsed.path == "/api/save-calendar-retention":
+            body = self._read_json_body()
+            try:
+                months = calendar_retention.set_retention_months(body.get("months"))
+            except (TypeError, ValueError) as e:
+                self._send_json(400, {"error": str(e)})
+                return
+            result = calendar_retention.purge(months)
+            self._send_json(200, {"months": months, **result})
             return
 
         if parsed.path == "/api/suggest-recipe-preview":
@@ -1552,4 +1568,6 @@ if __name__ == "__main__":
     # ("bad marshal data" crash loops) -- see storage_watchdog.py.
     import storage_watchdog
     storage_watchdog.start()
+    # Deletes meals/tasks older than the retention setting, daily.
+    calendar_retention.start()
     http.server.ThreadingHTTPServer(("0.0.0.0", 9001), Handler).serve_forever()

@@ -81,6 +81,8 @@ PERSONAL_PATHS = [
     "scripts/kanboard_token.txt",
     "scripts/holiday_country.txt",
     "scripts/suggested_recipe_ids.json",
+    "scripts/chore_buckets.json",
+    "scripts/calendar_settings.json",
     "scripts/syncthing_config.json",
     "audiobooks/library.json",
     "audiobooks/profiles.json",

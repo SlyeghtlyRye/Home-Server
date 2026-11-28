@@ -8,10 +8,11 @@ Deliberately thin, by explicit request:
   one person every time; who's doing it is chosen fresh each time a
   bucket is placed on a day, same as Reroll never locking in a
   particular assignee either.
-- No automatic placement yet -- Schedule picks days manually. Each
-  bucket can carry an Auto Schedule setting, "perWeek" (times per week,
-  0-7, absent = 0), set from the gear popover; it's stored for a future
-  Auto Schedule button to use, and nothing reads it to create tasks yet.
+- Each bucket can carry an Auto Schedule setting, "perWeek" (times per
+  week: 0, 0.5 = every other week, or 1-7; absent = 0), set from the
+  gear popover. Kanboard's Schedule panel uses it to pre-fill each 7-day
+  block it builds; any row can still be edited or blanked before
+  confirming, so nothing is created without a click.
 
 Plain JSON file, same pattern as recipe_suggest.py's suggested-id
 tracking -- gitignored, read fresh on every call, no caching.
@@ -84,16 +85,20 @@ def update_bucket(bucket_id, name=None, task_type=None):
 
 
 MAX_PER_WEEK = 7
+# 0.5 = every other week: Schedule adds it to a week only when the 7 days
+# before that week don't already have it.
+ALLOWED_PER_WEEK = (0, 0.5) + tuple(range(1, MAX_PER_WEEK + 1))
 
 
 def set_per_week(bucket_id, per_week):
     """Auto Schedule setting: how many times a week this item should
-    happen (0 = not auto-scheduled). Only the setting is stored for now --
-    nothing places tasks from it yet. Returns the updated bucket, or None
-    if no bucket has that id."""
-    per_week = int(per_week)
-    if not 0 <= per_week <= MAX_PER_WEEK:
-        raise ValueError(f"times per week must be 0-{MAX_PER_WEEK}")
+    happen -- 0 (not auto-scheduled), 0.5 (every other week) or 1-7.
+    Kanboard's Schedule panel reads it to pre-fill each 7-day block.
+    Returns the updated bucket, or None if no bucket has that id."""
+    per_week = float(per_week)
+    if per_week not in ALLOWED_PER_WEEK:
+        raise ValueError(f"times per week must be 0, 0.5 or 1-{MAX_PER_WEEK}")
+    per_week = 0.5 if per_week == 0.5 else int(per_week)
     buckets = _load()
     for b in buckets:
         if b["id"] == bucket_id:

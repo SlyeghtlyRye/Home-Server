@@ -393,3 +393,18 @@ def open_task(task_id):
 
 def remove_task(task_id):
     rpc("removeTask", {"task_id": task_id})
+
+
+def remove_tasks_due_before(cutoff):
+    """Deletes every task (open or closed) due before `cutoff` (a date).
+    Used by calendar_retention.py. Tasks with no due date never show on
+    the calendar, so they're left alone. Returns how many were removed."""
+    project_id = get_or_create_tasks_project()
+    removed = 0
+    for status_id in (STATUS_OPEN, STATUS_CLOSED):
+        for t in rpc("getAllTasks", {"project_id": project_id, "status_id": status_id}) or []:
+            due_dt = _from_kb_datetime(t.get("date_due"))
+            if due_dt and due_dt.date() < cutoff:
+                rpc("removeTask", {"task_id": int(t["id"])})
+                removed += 1
+    return removed

@@ -41,3 +41,4 @@ KANBOARD_TOKEN_FILE = get("KANBOARD_TOKEN_FILE", "/root/scripts/kanboard_token.t
 HOLIDAY_COUNTRY_FILE = get("HOLIDAY_COUNTRY_FILE", "/root/scripts/holiday_country.txt")
 SUGGESTED_RECIPE_IDS_FILE = get("SUGGESTED_RECIPE_IDS_FILE", "/root/scripts/suggested_recipe_ids.json")
 CHORE_BUCKETS_FILE = get("CHORE_BUCKETS_FILE", "/root/scripts/chore_buckets.json")
+CALENDAR_SETTINGS_FILE = get("CALENDAR_SETTINGS_FILE", "/root/scripts/calendar_settings.json")

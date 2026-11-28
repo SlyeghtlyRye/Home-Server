@@ -52,7 +52,8 @@ let planSubMode = PLAN_SUBMODES.includes(localStorage.getItem('kanboard_planSubM
   ? localStorage.getItem('kanboard_planSubMode')
   : 'quick';
 let scheduleDays = null; // null, or {iso: included?} -- the 7-day block(s) clicked so far
-let schedulePicks = null; // null until "Schedule N Days" clicked, then {iso: emptyPick()-shaped row state}
+let schedulePicks = null; // null until "Schedule N Days" clicked, then {iso: [emptyPick()-shaped row state, ...]}
+let scheduleAutoFilled = false; // step 2's rows were pre-filled from Auto Schedule settings
 
 // Mirrors mealie.js's modePanelHeight/Width/ShowModeSwitcher exactly (own
 // localStorage keys so the two tabs' panel sizes don't fight each other).
@@ -102,7 +103,7 @@ function onDayClick(iso) {
     // blocking the click: drop rows for excluded days, add blank ones.
     if (schedulePicks) {
       const picks = {};
-      for (const d of includedScheduleDates()) picks[d] = schedulePicks[d] || emptyPick();
+      for (const d of includedScheduleDates()) picks[d] = schedulePicks[d] || [emptyPick()];
       schedulePicks = Object.keys(picks).length ? picks : null;
     }
     renderCalendar();
@@ -476,8 +477,11 @@ function scheduleFormHtml() {
   const dates = Object.keys(schedulePicks).sort();
   return `
     <h3 style="margin-top:0;">Schedule</h3>
-    <p style="color:var(--color-text-muted); font-size:13px;">Type a name for each day, or pick one you've saved. Leave a day blank to skip it.</p>
-    ${dates.map(d => scheduleRowHtml(d, schedulePicks[d])).join('')}
+    <p style="color:var(--color-text-muted); font-size:13px;">${scheduleAutoFilled
+      ? 'Filled in from your Auto Schedule settings (gear &#x2699;&#xFE0F;). Change, add or remove anything before confirming.'
+      : 'Type a name for each day, or pick one you\'ve saved. Set how often saved items happen in the gear &#x2699;&#xFE0F; under Auto Schedule settings to have them filled in for you.'}
+      Blank rows are skipped.</p>
+    ${dates.map(d => scheduleDayHtml(d, schedulePicks[d])).join('')}
     <div class="round-actions">
       ${roundBtn('stop', 'kb-schedule-back', ICON_CANCEL, 'Back to picking days')}
       ${roundBtn('go', 'kb-schedule-confirm', ICON_CONFIRM, 'Confirm and create')}
@@ -487,32 +491,46 @@ function scheduleFormHtml() {
 
 const timeInputStyle = 'background:var(--color-bg); color:white; border:1px solid var(--color-border); padding:6px; border-radius:4px;';
 
-// One day's row: name (typed, or picked from saved items), Task/Event,
+// One day in step 2: its date, one row per task/event, and "+ Add".
+function scheduleDayHtml(d, picks) {
+  return `
+    <div class="kb-sched-day">
+      <div class="kb-sched-day-head">
+        <span class="date">${dayLabel(d)}</span>
+        <button class="btn small" data-action="kb-sched-add-row" data-date="${d}" title="Add another task or event to this day">+ Add</button>
+      </div>
+      ${picks.map((pick, i) => scheduleRowHtml(d, i, pick)).join('')}
+    </div>
+  `;
+}
+
+// One row: name (typed, or picked from saved items), Task/Event,
 // "Save for next time" (only shown for a name that isn't saved yet),
-// assignee, and times. Rendered from schedulePicks[d], which
+// assignee, times and remove. Rendered from schedulePicks[d][i], which
 // snapshotScheduleFromDom() keeps current, so a full panel re-render
 // (e.g. a saved item added from the gear mid-schedule) doesn't wipe what
-// was already typed on other days.
-function scheduleRowHtml(d, pick) {
+// was already typed on other rows. k (date_index) keeps ids unique.
+function scheduleRowHtml(d, i, pick) {
+  const k = `${d}_${i}`;
   const isSaved = !!findSavedItemByName(pick.name);
   return `
     <div class="preview-row kb-sched-row" style="flex-wrap:wrap;">
-      <span class="date">${dayLabel(d)}</span>
-      ${savedComboHtml(`sched-${d}`, pick.name, {
-        typeName: `kb-sched-type-${d}`, startId: `kb-schedule-start-${d}`,
-        dueId: `kb-schedule-due-${d}`, saveId: `kb-sched-save-wrap-${d}`,
+      ${savedComboHtml(`sched-${k}`, pick.name, {
+        typeName: `kb-sched-type-${k}`, startId: `kb-schedule-start-${k}`,
+        dueId: `kb-schedule-due-${k}`, saveId: `kb-sched-save-wrap-${k}`,
         placeholder: 'Task or event (blank = skip)',
       })}
       <span class="kb-type-pick">
-        <label><input type="radio" name="kb-sched-type-${d}" value="task" ${pick.type !== 'event' ? 'checked' : ''}> Task</label>
-        <label><input type="radio" name="kb-sched-type-${d}" value="event" ${pick.type === 'event' ? 'checked' : ''}> Event</label>
+        <label><input type="radio" name="kb-sched-type-${k}" value="task" ${pick.type !== 'event' ? 'checked' : ''}> Task</label>
+        <label><input type="radio" name="kb-sched-type-${k}" value="event" ${pick.type === 'event' ? 'checked' : ''}> Event</label>
       </span>
-      <label id="kb-sched-save-wrap-${d}" class="kb-save-next" ${!pick.name.trim() || isSaved ? 'hidden' : ''}>
-        <input type="checkbox" id="kb-sched-save-${d}" ${pick.save ? 'checked' : ''}> Save for next time
+      <label id="kb-sched-save-wrap-${k}" class="kb-save-next" ${!pick.name.trim() || isSaved ? 'hidden' : ''}>
+        <input type="checkbox" id="kb-sched-save-${k}" ${pick.save ? 'checked' : ''}> Save for next time
       </label>
-      ${assigneeComboHtml(`sched-${d}`, pick.assignee)}
-      <label style="font-size:12px; color:var(--color-text-muted);">From <input type="time" id="kb-schedule-start-${d}" value="${escapeHtml(pick.startTime)}" style="${timeInputStyle}"></label>
-      <label style="font-size:12px; color:var(--color-text-muted);">Until <input type="time" id="kb-schedule-due-${d}" value="${escapeHtml(pick.dueTime)}" style="${timeInputStyle}"></label>
+      ${assigneeComboHtml(`sched-${k}`, pick.assignee)}
+      <label style="font-size:12px; color:var(--color-text-muted);">From <input type="time" id="kb-schedule-start-${k}" value="${escapeHtml(pick.startTime)}" style="${timeInputStyle}"></label>
+      <label style="font-size:12px; color:var(--color-text-muted);">Until <input type="time" id="kb-schedule-due-${k}" value="${escapeHtml(pick.dueTime)}" style="${timeInputStyle}"></label>
+      <button class="icon-btn-delete" data-action="kb-sched-remove-row" data-date="${d}" data-index="${i}" title="Remove this row" aria-label="Remove this row">&#x1F5D1;</button>
     </div>
   `;
 }
@@ -526,25 +544,140 @@ function emptyPick() {
 function snapshotScheduleFromDom() {
   if (!schedulePicks) return;
   for (const d of Object.keys(schedulePicks)) {
-    const nameEl = document.getElementById(`kb-saved-input-sched-${d}`);
-    if (!nameEl) continue; // rows not on screen
-    const typeEl = document.querySelector(`input[name="kb-sched-type-${d}"]:checked`);
-    const saveEl = document.getElementById(`kb-sched-save-${d}`);
-    schedulePicks[d] = {
-      name: nameEl.value,
-      type: typeEl ? typeEl.value : 'task',
-      save: saveEl ? saveEl.checked : true,
-      assignee: document.getElementById(`kb-assignee-input-sched-${d}`)?.value || '',
-      startTime: document.getElementById(`kb-schedule-start-${d}`)?.value || '',
-      dueTime: document.getElementById(`kb-schedule-due-${d}`)?.value || '',
-    };
+    schedulePicks[d] = schedulePicks[d].map((pick, i) => {
+      const k = `${d}_${i}`;
+      const nameEl = document.getElementById(`kb-saved-input-sched-${k}`);
+      if (!nameEl) return pick; // row not on screen
+      const typeEl = document.querySelector(`input[name="kb-sched-type-${k}"]:checked`);
+      const saveEl = document.getElementById(`kb-sched-save-${k}`);
+      return {
+        name: nameEl.value,
+        type: typeEl ? typeEl.value : 'task',
+        save: saveEl ? saveEl.checked : true,
+        assignee: document.getElementById(`kb-assignee-input-sched-${k}`)?.value || '',
+        startTime: document.getElementById(`kb-schedule-start-${k}`)?.value || '',
+        dueTime: document.getElementById(`kb-schedule-due-${k}`)?.value || '',
+      };
+    });
   }
 }
 
-function buildSchedule() {
+function addScheduleRow(d) {
+  snapshotScheduleFromDom();
+  if (!schedulePicks?.[d]) return;
+  schedulePicks[d].push(emptyPick());
+  renderModePanel();
+}
+
+// Removing a day's last row leaves a blank one (blank = skipped).
+function removeScheduleRow(d, i) {
+  snapshotScheduleFromDom();
+  if (!schedulePicks?.[d]) return;
+  schedulePicks[d].splice(i, 1);
+  if (!schedulePicks[d].length) schedulePicks[d].push(emptyPick());
+  renderModePanel();
+}
+
+// ---------- Auto Schedule: pre-fill step 2 from each saved item's
+// "times per week" (perWeek, set in the gear popover). ----------
+
+function addDaysIso(iso, n) {
+  const [y, m, d] = iso.split('-').map(Number);
+  return isoOf(new Date(y, m - 1, d + n));
+}
+
+function daysBetween(a, b) {
+  const [ay, am, ad] = a.split('-').map(Number);
+  const [by, bm, bd] = b.split('-').map(Number);
+  return Math.round((Date.UTC(by, bm - 1, bd) - Date.UTC(ay, am - 1, ad)) / 86400000);
+}
+
+// Splits the selection into 7-day weeks: each unbroken run of selected
+// days (excluded ones included) is cut into 7s from its first day. One
+// click adds 7 days, so this gives back the blocks that were clicked,
+// and consecutive weeks clicked back to back stay separate weeks.
+// Returns [{start, days: [included iso, ...]}].
+function scheduleWeeks() {
+  const all = Object.keys(scheduleDays || {}).sort();
+  const weeks = [];
+  let runStart = null;
+  let prev = null;
+  for (const d of all) {
+    if (prev === null || daysBetween(prev, d) !== 1) runStart = d;
+    const start = addDaysIso(runStart, Math.floor(daysBetween(runStart, d) / 7) * 7);
+    if (!weeks.length || weeks[weeks.length - 1].start !== start) weeks.push({ start, days: [] });
+    if (scheduleDays[d]) weeks[weeks.length - 1].days.push(d);
+    prev = d;
+  }
+  return weeks.filter(w => w.days.length);
+}
+
+// For each week: a saved item set to N times a week is placed N times,
+// minus any already on the calendar that week, spread evenly over the
+// week's selected days (picking the spacing that keeps days least
+// crowded). 0.5 (every other week) is placed once only if neither the
+// week nor the 7 days before it has it -- including a week this same
+// Schedule just filled. existing = {iso: [{title}]} from the calendar.
+function autoFillPicks(weeks, buckets, existing) {
   const picks = {};
-  for (const d of includedScheduleDates()) picks[d] = emptyPick();
-  schedulePicks = picks;
+  for (const w of weeks) for (const d of w.days) picks[d] = [];
+  const has = (d, key) =>
+    (existing[d] || []).some(t => (t.title || '').trim().toLowerCase() === key) ||
+    (picks[d] || []).some(p => p.name.trim().toLowerCase() === key);
+  const auto = buckets
+    .filter(b => (b.perWeek || 0) > 0)
+    .sort((a, b) => b.perWeek - a.perWeek || a.name.localeCompare(b.name));
+
+  for (const w of weeks) {
+    const weekDays = [...Array(7)].map((_, i) => addDaysIso(w.start, i));
+    const prevDays = [...Array(7)].map((_, i) => addDaysIso(w.start, i - 7));
+    for (const b of auto) {
+      const key = b.name.trim().toLowerCase();
+      const already = weekDays.filter(d => has(d, key)).length;
+      let want = b.perWeek === 0.5
+        ? (already || prevDays.some(d => has(d, key)) ? 0 : 1)
+        : b.perWeek - already;
+      const free = w.days.filter(d => !has(d, key));
+      want = Math.min(want, free.length);
+      if (want <= 0) continue;
+      let best = null;
+      let bestScore = Infinity;
+      for (let shift = 0; shift < free.length; shift++) {
+        const idx = [...Array(want)].map((_, i) => (Math.floor((i + 0.5) * free.length / want) + shift) % free.length);
+        const score = idx.reduce((sum, j) => sum + 2 * picks[free[j]].length + 1, 0);
+        if (score < bestScore) { bestScore = score; best = idx; }
+      }
+      for (const j of best) {
+        picks[free[j]].push({
+          name: b.name, type: b.type === 'event' ? 'event' : 'task', save: false,
+          assignee: '', startTime: b.startTime || '', dueTime: b.dueTime || '',
+        });
+      }
+    }
+  }
+  for (const d of Object.keys(picks)) if (!picks[d].length) picks[d].push(emptyPick());
+  return picks;
+}
+
+async function buildSchedule() {
+  const weeks = scheduleWeeks();
+  const buckets = savedItems();
+  let existing = {};
+  if (buckets.some(b => (b.perWeek || 0) > 0) && weeks.length) {
+    // The calendar's own month load may not reach the week before.
+    const start = addDaysIso(weeks[0].start, -7);
+    const end = addDaysIso(weeks[weeks.length - 1].start, 6);
+    try {
+      const res = await fetch(`/data/kanboard-range-tasks?start=${start}&end=${end}`);
+      if (!res.ok) throw new Error('server responded ' + res.status);
+      existing = (await res.json()).days || {};
+    } catch (err) {
+      showStatusModal("Couldn't check what's already on the calendar: " + err.message, 'error');
+      return;
+    }
+  }
+  schedulePicks = autoFillPicks(weeks, buckets, existing);
+  scheduleAutoFilled = Object.values(schedulePicks).some(list => list.some(p => p.name));
   renderModePanel();
 }
 
@@ -664,13 +797,14 @@ function clearScheduleSelection() {
 
 async function confirmSchedule() {
   snapshotScheduleFromDom();
-  const dates = Object.keys(schedulePicks || {}).filter(d => schedulePicks[d].name.trim());
-  if (dates.length === 0) { showStatusModal('Type a task or event for at least one day first.', 'error'); return; }
+  const rows = Object.keys(schedulePicks || {}).sort()
+    .flatMap(d => schedulePicks[d].filter(p => p.name.trim()).map(pick => ({ d, pick })));
+  if (rows.length === 0) { showStatusModal('Type a task or event for at least one day first.', 'error'); return; }
+  const dayCount = new Set(rows.map(r => r.d)).size;
   showStatusModal('Scheduling...', 'loading');
   try {
     const savedNow = new Set(); // a new name used on several days is saved once
-    for (const d of dates) {
-      const pick = schedulePicks[d];
+    for (const { d, pick } of rows) {
       // Typed "brunch" for saved "Brunch"? Use the saved spelling.
       const title = findSavedItemByName(pick.name)?.name || pick.name.trim();
       const res = await fetch('/api/kanboard-create-task', {
@@ -701,7 +835,7 @@ async function confirmSchedule() {
     schedulePicks = null;
     await loadMonthTasks();
     await loadPeople();
-    showSuccessThenClose(`Scheduled ${dates.length} day${dates.length > 1 ? 's' : ''}!`);
+    showSuccessThenClose(`Scheduled ${rows.length} item${rows.length > 1 ? 's' : ''} over ${dayCount} day${dayCount > 1 ? 's' : ''}!`);
   } catch (err) {
     showStatusModal('Error: ' + err, 'error');
   }
@@ -1044,6 +1178,8 @@ function wireDelegatedListeners() {
       case 'kb-schedule-clear-selection': return clearScheduleSelection();
       case 'kb-schedule-back': return backToScheduleSelection();
       case 'kb-schedule-confirm': return confirmSchedule();
+      case 'kb-sched-add-row': return addScheduleRow(btn.dataset.date);
+      case 'kb-sched-remove-row': return removeScheduleRow(btn.dataset.date, Number(btn.dataset.index));
     }
   });
   // Recurrence radios: enable each option's own number input only while

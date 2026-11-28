@@ -243,6 +243,26 @@ def delete_mealplan_entry(entry_id):
     resp = requests.delete(f"{MEALIE_URL}/api/households/mealplans/{entry_id}", headers=get_headers())
     if not resp.ok:
         print(f"  FAILED deleting entry {entry_id}: {resp.status_code} {resp.text}")
+    return resp.ok
+
+
+def delete_mealplan_entries_before(cutoff):
+    """Deletes every meal plan entry dated before `cutoff` (a date). Used
+    by calendar_retention.py. get_mealplan_entries() returns at most one
+    page (100), so this repeats until a fetch comes back empty; the
+    round cap stops a loop if Mealie ever refuses a delete. Returns how
+    many were removed."""
+    start = date(2000, 1, 1)
+    end = cutoff - timedelta(days=1)
+    removed = 0
+    for _ in range(50):
+        entries = [e for e in get_mealplan_entries(start, end) if e["date"] < cutoff.isoformat()]
+        if not entries:
+            break
+        for e in entries:
+            if delete_mealplan_entry(e["id"]):
+                removed += 1
+    return removed
 
 
 def create_shopping_list(name, extras=None):

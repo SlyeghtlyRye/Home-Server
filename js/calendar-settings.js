@@ -17,7 +17,7 @@
 // attached to its own stable container) calls into
 // handleClick()/handleChange() here, the same "one delegated listener,
 // dispatch by data-action" pattern used everywhere else in this codebase.
-import { escapeHtml } from './core.js';
+import { escapeHtml, showConfirmModal } from './core.js';
 
 let openPopoverKey = null; // which calendar's popover is open ('mealie'/'kanboard'), or null
 let countriesCache = null; // [{code, name}], loaded once, shared by both calendars
@@ -25,6 +25,21 @@ let currentCountryCache = null; // the one global country code, or "" if unset
 let bucketsCache = null; // [{id, name, type, startTime, dueTime, perWeek?}], Kanboard-only
 let autoSettingsOpen = false; // Kanboard gear: Auto Schedule settings list expanded
 let savedListOpen = false; // Kanboard gear: Saved tasks & events editor expanded
+let retentionMonthsCache = null; // months of past days kept (0 = forever), shared by both calendars
+let retentionStatus = ''; // short result line under the Keep past days select
+
+// "Keep past days" choices -- must match calendar_retention.ALLOWED_MONTHS.
+const RETENTION_OPTIONS = [
+  [1, 'Last month'], [2, '2 months'], [3, '3 months'],
+  [6, '6 months'], [12, '12 months'], [0, 'Forever'],
+];
+
+// Auto Schedule "times per week" choices -- must match
+// chore_buckets.ALLOWED_PER_WEEK. 0.5 = every other week.
+const PER_WEEK_OPTIONS = [
+  [0, '0'], [0.5, '\u00BD'],
+  ...[1, 2, 3, 4, 5, 6, 7].map(n => [n, String(n)]),
+];
 
 function showHolidaysStorageKey(calendarKey) {
   return `${calendarKey}_showHolidays`;
@@ -40,10 +55,11 @@ export function shouldShowHolidays(calendarKey) {
 // up front, same pattern as mealie.js's allRecipes/kanboard.js's allPeople).
 export async function loadCalendarSettingsData() {
   try {
-    const [countriesRes, settingsRes, bucketsRes] = await Promise.all([
+    const [countriesRes, settingsRes, bucketsRes, retentionRes] = await Promise.all([
       fetch('/data/holiday-countries'),
       fetch('/data/holiday-settings'),
       fetch('/data/chore-buckets'),
+      fetch('/data/calendar-retention'),
     ]);
     const countriesData = await countriesRes.json();
     const settingsData = await settingsRes.json();
@@ -51,11 +67,13 @@ export async function loadCalendarSettingsData() {
     countriesCache = countriesData.countries || [];
     currentCountryCache = settingsData.country || '';
     bucketsCache = bucketsData.buckets || [];
+    retentionMonthsCache = (await retentionRes.json()).months ?? 1;
   } catch (err) {
     console.error('Failed to load calendar settings', err);
     countriesCache = countriesCache || [];
     currentCountryCache = currentCountryCache || '';
     bucketsCache = bucketsCache || [];
+    retentionMonthsCache = retentionMonthsCache ?? 1;
   }
 }
 
@@ -97,6 +115,13 @@ function popoverBodyHtml(calendarKey) {
         <option value="">Not set</option>
         ${countriesCache.map(c => `<option value="${c.code}" ${c.code === currentCountryCache ? 'selected' : ''}>${escapeHtml(c.name)}</option>`).join('')}
       </select>
+    </div>
+    <div style="margin-bottom:10px;">
+      <div style="color:var(--color-text-muted); font-size:11px; margin-bottom:4px;">Keep past days (meals &amp; tasks)</div>
+      <select data-action="cal-settings-retention" data-calendar="${calendarKey}" style="width:100%; background:var(--color-surface); color:white; border:1px solid var(--color-border); padding:6px; border-radius:4px; font-size:12px;">
+        ${RETENTION_OPTIONS.map(([m, label]) => `<option value="${m}" ${m === retentionMonthsCache ? 'selected' : ''}>${label}</option>`).join('')}
+      </select>
+      <p class="cal-settings-hint" style="margin:4px 0 0;">${escapeHtml(retentionStatus) || 'Older days are deleted from both calendars once a day.'}</p>
     </div>
     <p class="cal-settings-hint">Subscribe from Apple Calendar/Outlook/etc. on your own devices, while on the same LAN/Tailscale network as this dashboard:</p>
     <div class="cal-settings-row" style="gap:4px;">
@@ -159,8 +184,8 @@ function savedItemsEditorHtml() {
 }
 
 // Auto Schedule settings: how many times a week each saved item should
-// happen (0 = not auto-scheduled). Settings only for now -- stored on
-// each saved item as perWeek for a future Auto Schedule button to use.
+// happen (0 = not auto-scheduled, 0.5 = every other week). Stored on each
+// saved item as perWeek; Kanboard's Schedule pre-fills its rows from it.
 function autoScheduleSettingsHtml() {
   return `
     <button class="auto-sched-toggle" data-action="toggle-auto-schedule-settings" aria-expanded="${autoSettingsOpen}">
@@ -169,14 +194,15 @@ function autoScheduleSettingsHtml() {
     </button>
     ${autoSettingsOpen ? `
       <div class="auto-sched-list">
-        <p class="auto-sched-hint">How many times a week should each one happen? Leave at 0 to skip it.</p>
+        <p class="auto-sched-hint">How many times a week should each one happen? Schedule fills these in for each 7-day block. &frac12; means every other week: it's added only if the week before doesn't have it. Leave at 0 to skip it.</p>
         ${bucketsCache.map(b => `
           <label class="auto-sched-row">
             <span class="auto-sched-name">${escapeHtml(b.name)}</span>
             <span class="kb-type-tag ${b.type === 'event' ? 'event' : ''}">${b.type === 'event' ? '&#x1F389; Event' : 'Task'}</span>
-            <input type="number" min="0" max="7" step="1" inputmode="numeric"
-                   class="auto-sched-input" data-action="auto-schedule-per-week" data-id="${escapeHtml(b.id)}"
-                   value="${b.perWeek || 0}" aria-label="${escapeHtml(b.name)}: times per week">
+            <select class="auto-sched-input" data-action="auto-schedule-per-week" data-id="${escapeHtml(b.id)}"
+                    aria-label="${escapeHtml(b.name)}: times per week">
+              ${PER_WEEK_OPTIONS.map(([n, label]) => `<option value="${n}" ${n === (b.perWeek || 0) ? 'selected' : ''}>${label}</option>`).join('')}
+            </select>
             <span class="auto-sched-unit">/ week</span>
           </label>
         `).join('')}
@@ -233,9 +259,9 @@ async function savePerWeek(input) {
   const id = input.dataset.id;
   const bucket = (bucketsCache || []).find(b => b.id === id);
   const previous = bucket?.perWeek || 0;
-  const n = Math.round(Number(input.value));
-  const perWeek = Number.isFinite(n) ? Math.min(7, Math.max(0, n)) : 0;
-  input.value = perWeek;
+  const n = Number(input.value);
+  const perWeek = PER_WEEK_OPTIONS.some(([v]) => v === n) ? n : 0;
+  input.value = String(perWeek);
   input.classList.remove('save-failed', 'saved');
   try {
     const res = await fetch('/api/update-chore-bucket-per-week', {
@@ -248,10 +274,42 @@ async function savePerWeek(input) {
     input.classList.add('saved');
     setTimeout(() => input.classList.remove('saved'), 1200);
   } catch {
-    input.value = previous;
+    input.value = String(previous);
     input.classList.add('save-failed');
     input.title = "Couldn't save -- check the connection and try again";
   }
+}
+
+// Saves "Keep past days" (shared by both calendars). The server deletes
+// anything older right away, so a shorter setting asks first.
+async function saveRetention(select, rerender) {
+  const months = Number(select.value);
+  const previous = retentionMonthsCache;
+  const shorter = months !== 0 && (previous === 0 || months < previous);
+  if (shorter) {
+    const label = RETENTION_OPTIONS.find(([m]) => m === months)?.[1].toLowerCase();
+    const ok = await showConfirmModal(`Keep only ${label} of past days? Older meals and tasks on both calendars are deleted now and can't be brought back.`);
+    if (!ok) { select.value = String(previous); return; }
+  }
+  retentionStatus = 'Saving...';
+  rerender();
+  try {
+    const res = await fetch('/api/save-calendar-retention', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ months }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    retentionMonthsCache = data.months;
+    const removed = (data.meals || 0) + (data.tasks || 0);
+    retentionStatus = data.errors?.length ? `Saved, but cleanup hit a problem: ${data.errors.join('; ')}`
+      : removed ? `Saved. Removed ${data.meals} meal${data.meals === 1 ? '' : 's'} and ${data.tasks} task${data.tasks === 1 ? '' : 's'} before ${data.cutoff}.`
+      : 'Saved.';
+  } catch (err) {
+    retentionStatus = `Couldn't save: ${err.message}`;
+  }
+  rerender();
 }
 
 // Returns true if it handled the click (caller should stop there),
@@ -339,6 +397,11 @@ export function handleChange(e, calendarKey, rerender) {
   const perWeekInput = e.target.closest('[data-action="auto-schedule-per-week"]');
   if (perWeekInput && calendarKey === 'kanboard') {
     savePerWeek(perWeekInput);
+    return true;
+  }
+  const retentionSelect = e.target.closest('[data-action="cal-settings-retention"]');
+  if (retentionSelect && retentionSelect.dataset.calendar === calendarKey) {
+    saveRetention(retentionSelect, rerender);
     return true;
   }
   const holidaysCheckbox = e.target.closest('[data-action="cal-settings-show-holidays"]');

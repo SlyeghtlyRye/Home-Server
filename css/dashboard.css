@@ -241,6 +241,11 @@
     .kb-type-pick { display: inline-flex; gap: 10px; font-size: 13px; }
     .kb-save-next { font-size: 12px; color: var(--color-text-dim); }
     .kb-save-next[hidden] { display: none; }
+    .kb-sched-day { padding: 6px 0 2px; border-bottom: 1px solid var(--color-border); }
+    .kb-sched-day:last-of-type { border-bottom: none; }
+    .kb-sched-day-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .kb-sched-day-head .date { color: var(--color-text-muted); font-size: 13px; }
+    .kb-sched-day .preview-row { padding-left: 10px; }
 
     /* Kanboard gear: Auto Schedule settings (times per week per saved item) */
     .auto-sched-toggle {
@@ -259,7 +264,7 @@
     .auto-sched-row { display: flex; align-items: center; gap: 6px; padding: 4px 0; border-bottom: 1px solid var(--color-border-soft); font-size: 12px; }
     .auto-sched-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .auto-sched-input {
-      width: 44px; padding: 4px; text-align: center; border-radius: 4px; font-size: 12px;
+      width: 52px; padding: 4px; text-align: center; border-radius: 4px; font-size: 12px;
       background: var(--color-surface); color: white; border: 1px solid var(--color-border);
       transition: border-color 0.3s;
     }

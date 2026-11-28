@@ -135,15 +135,31 @@ Schedule/Quick Add toggle (`docs/mealie.md`).
   Clicking days during step 2 keeps the rows in sync (excluded days drop
   their row, newly included ones get a blank row) instead of being ignored.
 - **Two steps in the same panel**: select days -> "Schedule N Days" ->
-  one row per day (`scheduleRowHtml()`): name combo, Task/Event radios,
-  assignee combo, from/until times, and a "Save for next time" checkbox
-  (on by default) that only shows while the typed name isn't saved yet.
-  A blank name skips that day. "Confirm & Create" creates one task per
-  named day, then adds each new, ticked name to the saved list once (a
-  new name used on three days is saved once). A name that matches a
-  saved one case-insensitively is created with the saved spelling.
+  each day (`scheduleDayHtml()`) gets one or more rows
+  (`scheduleRowHtml()`), "+ Add" for another and a trash button to
+  remove one: name combo, Task/Event radios, assignee combo, from/until
+  times, and a "Save for next time" checkbox (on by default) that only
+  shows while the typed name isn't saved yet. Blank rows are skipped.
+  "Confirm & Create" creates one task per named row, then adds each new,
+  ticked name to the saved list once (a new name used on three days is
+  saved once). A name that matches a saved one case-insensitively is
+  created with the saved spelling.
+- **Auto Schedule pre-fills step 2** (`autoFillPicks()`). Each saved
+  item's `perWeek` (gear popover, "Auto Schedule settings": 0, 1/2 or
+  1-7) is placed that many times in each 7-day week of the selection
+  (`scheduleWeeks()` cuts each unbroken run of selected days into 7s
+  from its first day, which gives back the clicked blocks). Copies
+  already on the calendar that week count toward the total, and the
+  rest are spread evenly over the week's included days, choosing the
+  spacing that keeps days least crowded. **1/2 = every other week**:
+  placed once only if neither that week nor the 7 days before it has it
+  (by title, case-insensitive) -- the week before can be one this same
+  Schedule just filled, so a 3-week selection gets it in weeks 1 and 3.
+  `buildSchedule()` fetches `/data/kanboard-range-tasks` from a week
+  before the first block, since the month view may not cover it. The
+  rows are only a suggestion: nothing is created until Confirm.
 - **Typed values survive re-renders.** Row state lives in
-  `schedulePicks[iso]`, and `snapshotScheduleFromDom()` copies the DOM
+  `schedulePicks[iso]` (a list of rows per day), and `snapshotScheduleFromDom()` copies the DOM
   back into it at the top of every `renderModePanel()` and before
   confirming -- so e.g. adding a saved item from the gear mid-schedule
   redraws the rows without wiping what was typed on other days.
@@ -151,14 +167,11 @@ Schedule/Quick Add toggle (`docs/mealie.md`).
   explicitly requested: a chore is general, not tied to one person
   every time, so who's doing it is chosen fresh at placement time, the
   same way Reroll never locks in a particular assignee either.
-- **Auto Schedule: settings only, so far.** Each saved item can carry
-  `perWeek` (times per week, 0-7; absent = 0), set from the gear
-  popover's "Auto Schedule settings" list (`autoScheduleSettingsHtml()`,
-  saved per box on change via `/api/update-chore-bucket-per-week`, no
-  full re-render so other boxes keep their edits). Nothing places tasks
-  from it yet -- it's the input for a future Auto Schedule button in
-  Schedule. Schedule's manual day-picking is still the only way to place
-  items.
+- **Auto Schedule settings.** Each saved item can carry `perWeek`
+  (0, 0.5 or 1-7; absent = 0), set from the gear popover's "Auto
+  Schedule settings" list (`autoScheduleSettingsHtml()`, one select per
+  item, saved on change via `/api/update-chore-bucket-per-week`, no full
+  re-render so other boxes keep their edits). Schedule uses it, above.
 - Saved items are managed in the gear popover's collapsible "Saved tasks
   & events" section (`savedItemsEditorHtml()`): rename and switch
   Task/Event in place (saved on change via `/api/update-chore-bucket`;

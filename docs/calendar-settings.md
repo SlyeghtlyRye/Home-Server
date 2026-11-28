@@ -153,6 +153,28 @@ the mirror-image spot, since removed when that feature moved to
 TheMealDB -- this is the same calendarKey-gated-section pattern reused
 for a new purpose, not a new idea.
 
+## Keep past days (retention)
+
+One household-wide setting, shown in both calendars' gear popovers like
+the holiday country: "Keep past days" = Last month (default), 2, 3, 6 or
+12 months, or Forever. `scripts/calendar_retention.py` deletes Mealie
+meal plan entries (`mwp.delete_mealplan_entries_before()`) and Kanboard
+tasks, open or closed (`kbc.remove_tasks_due_before()`), dated before
+the 1st of the month N months ago -- with the default on Nov 28 that is
+everything before Oct 1. Today and later are never touched.
+
+- Stored as `{"retentionMonths": N}` in `CALENDAR_SETTINGS_FILE`
+  (`scripts/calendar_settings.json`, gitignored, in migrate.py's
+  personal files). Missing file = 1 month.
+- Runs as a daemon thread in trigger_server.py: 5 minutes after start,
+  then every 24 hours; each run logs one line to the mealie-trigger
+  journal. `GET /data/calendar-retention` reads it;
+  `POST /api/save-calendar-retention {months}` saves it and purges
+  right away, returning the counts shown under the select.
+- Choosing a shorter period asks for confirmation first, since the
+  deleted days can't be brought back. Mealie's meal history used for
+  "avoid repeats" (`meal_history.json`) is separate and not trimmed.
+
 ## Known gaps (intentional, for a later pass)
 
 - No way to subscribe from Google Calendar's own web UI without
